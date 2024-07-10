@@ -30,8 +30,8 @@ class BYG2:
             messagebox.showerror("HATA", f"Uygulama başlatılırken hata: {str(e)}")
 
     def setWindows(basement):
-        window_width = 1500
-        window_height = 1000
+        window_width = 1300
+        window_height = 800
         screen_width = basement.root.winfo_screenwidth()
         screen_height = basement.root.winfo_screenheight()                                                      #Ekranın boyutları piksel cinsinde kaydedildi.
         xPos = (screen_width // 2) - (window_width // 2)
@@ -63,7 +63,20 @@ class BYG2:
             "thrust_N_1": "Hava Aracı İtkisi",
             "lat_rad": "Enlem",
             "lon_rad": "Boylam",
-            "alt_m": "İrtifa"
+            "alt_m": "İrtifa",
+            "rho" : "Hava Yoğunluğu",
+            "CL": "Kaldırma Katsayısı",
+            "CD": "Sürükleme Katsayısı",
+            "Cm": "Moment Katsayısı",
+            "roll_rad": "Roll Açısı",
+            "pitch_rad": "Pitch Açısı",
+            "yaw_rad": "Yaw Açısı",
+            "north_m": "Kuzey Koordinatı",
+            "east_m": "Doğu Koordinatı",
+            "down_m": "Aşağı Koordinatı",
+            "u": "X Yönünde Hız Komponenti",
+            "v": "Y Yönünde Hız Komponenti",
+            "w": "Z Yönünde Hız Komponenti"
         }
     
 #**********************************************************************************************************************************************************************************#
@@ -82,6 +95,7 @@ class BYG2:
         try:                                                    #Araçların oluşturulması ayarlandı.
             basement.createPanels_FileSelection()
             basement.createPanels_ParameterSelection()
+            basement.createPanels_Explain() 
             basement.createPanels_Graphics()
             basement.createPanels_Graphics_Toolbar()
         except Exception as e:
@@ -117,17 +131,6 @@ class BYG2:
         basement.lbl_FileName.config(font=font_lbl_FileName)
         basement.lbl_LoadingStatu.config(font=font_lbl_FileName)                            #Ekranda güncellenmeler yapıldı.
 
-    def createPanels_ParameterSelection(basement):
-        basement.gBox_ParameterSelection = tk.LabelFrame(basement.root, text="Parametre Seçimi")
-        basement.gBox_ParameterSelection.place(relx=0.01, rely=0.12, relwidth=0.23, relheight=0.35)
-
-        basement.lbl_ParameterSelection = tk.Label(basement.gBox_ParameterSelection, text="Parametre Seçin:")
-        basement.lbl_ParameterSelection.pack()
-
-        basement.lBox_ParameterSelection = tk.Listbox(basement.gBox_ParameterSelection, selectmode=tk.MULTIPLE)             #Çoklu seçilebilir yapıldı.
-        basement.lBox_ParameterSelection.pack(fill="both", expand=True)                                                     #Groupbox'ın içerisine dolduruldu.
-        basement.lBox_ParameterSelection.bind("<<ListboxSelect>>", basement.chart_ADDandDelete)                             #Listbox'ın değişimi durumunda chart_ADDandDelete tetiklendi.
-
     def createPanels_Graphics(basement):
         basement.gBox_Graphics = tk.LabelFrame(basement.root, text="Grafik")
         basement.gBox_Graphics.place(relx=0.25, rely=0.01, relwidth=0.74, relheight=0.98)
@@ -135,18 +138,33 @@ class BYG2:
         basement.canvas = FigureCanvasTkAgg(basement.figure, master=basement.gBox_Graphics)         #Kanvas Figüre yerleştirildi.
         basement.canvas.get_tk_widget().pack(fill="both", expand=True)                              #Groupbox'ın içine dolduruldu.
 
-    def createPanels_Graphics_Toolbar(basement):
-        basement.gBox_GraphController = tk.LabelFrame(basement.root, text="Grafik Kontrolleri ve Yorumlanması")
-        basement.gBox_GraphController.place(relx=0.01, rely=0.48, relwidth=0.23, relheight=0.45)
-        basement.rtBox_Explain = tk.Frame(basement.gBox_GraphController)
+    def createPanels_ParameterSelection(basement):
+        basement.gBox_ParameterSelection = tk.LabelFrame(basement.root, text="Parametre Seçimi")
+        basement.gBox_ParameterSelection.place(relx=0.01, rely=0.12, relwidth=0.23, relheight=0.35)
+        basement.lbl_ParameterSelection = tk.Label(basement.gBox_ParameterSelection, text="Parametre Seçin:")
+        basement.lbl_ParameterSelection.pack()
+        basement.lBox_ParameterSelection = tk.Listbox(basement.gBox_ParameterSelection, selectmode=tk.MULTIPLE)
+        basement.lBox_ParameterSelection.pack(fill="both", expand=True)
+        basement.lBox_ParameterSelection.bind("<<ListboxSelect>>", basement.chart_ADDandDelete)
+
+    def createPanels_Explain(basement):
+        basement.gBox_Explain = tk.LabelFrame(basement.root, text="Grafik Yorumlama")
+        basement.gBox_Explain.place(relx=0.01, rely=0.48, relwidth=0.23, relheight=0.43)
+        basement.rtBox_Explain = tk.Frame(basement.gBox_Explain)
         basement.rtBox_Explain.pack(fill="both", expand=True)
         basement.scrollbar = tk.Scrollbar(basement.rtBox_Explain)
-        basement.scrollbar.pack(side="right", fill="y")                                                                 #Dikey scrollbar oluşturuldu.
+        basement.scrollbar.pack(side="right", fill="y")
         basement.textExplain = tk.Text(basement.rtBox_Explain, yscrollcommand=basement.scrollbar.set)
         basement.textExplain.pack(side="left", fill="both", expand=True)
-        basement.scrollbar.config(command=basement.textExplain.yview)                                                   #Scrollbar metin ile ilişiklendirildi.
-        basement.toolbar = GraphicManagement(basement.canvas, basement.gBox_GraphController)                            #graphics.py içerisinden class'a erişim
+        basement.scrollbar.config(command=basement.textExplain.yview)
+
+    def createPanels_Graphics_Toolbar(basement):
+        basement.gBox_GraphController = tk.LabelFrame(basement.root, text="Grafik Kontrolleri")
+        basement.gBox_GraphController.place(relx=0.01, rely=0.92, relwidth=0.23, relheight=0.07)
+        basement.toolbar = GraphicManagement(basement.canvas, basement.gBox_GraphController)
         basement.toolbar.update()
+
+
 
     def resizePanels(basement, event):
             try:
@@ -229,10 +247,19 @@ class BYG2:
         
     def updateInfo(basement, textExplain):
         try:
-            basement.textExplain.delete("1.0", tk.END)                                  #Yorumlama metnini baştan sona sildi.
-            basement.textExplain.insert("1.0", textExplain)                             #Yorumlama metnini doldurdu.
+            basement.textExplain.delete("1.0", tk.END)
+            for line in textExplain.split("\n"):
+                if ": " in line:
+                    param, value = line.split(": ")
+                    param_name = basement.dataDescription.get(param.strip(), param.strip())
+                    basement.textExplain.insert(tk.END, param_name + "\n", ("bold",))
+                    basement.textExplain.insert(tk.END, value + "\n\n")
+                else:
+                    basement.textExplain.insert(tk.END, line + "\n")
+            basement.textExplain.tag_configure("bold", font=("TkDefaultFont", 10, "bold"))
         except Exception as e:
             messagebox.showerror("HATA", f"Bilgi güncellenirken hata: {str(e)}")
+
 
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************USING APP (END)*************************************************************************************#
