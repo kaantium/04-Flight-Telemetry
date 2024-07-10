@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from tkinter import messagebox, Toplevel
 import tkinter as tk
+from matplotlib.font_manager import FontProperties
 
 #*************************************************************************************************************#
 #***********************************GRAFİK ÇİZDİRME SINIFLARI (START)*****************************************#
@@ -32,10 +33,23 @@ class PlotChart(IChart):
                 axis = create_Charts(chart, rows, cols, i, data_raw, x_column, y_column, title)
                 conf_MouseMovement(axis, basement, data_raw, x_column, y_column, title)
                 
+
                 basement.eksen.append(axis) #Grafik eksenini listeye eklendi.
                 basement.imlec.append(axis.scatter([], [], color='red'))  # İmleç eklendi.
                 text = axis.text(0.02, 0.95, '', transform=axis.transAxes, fontsize=8, color="black", verticalalignment='top')
                 basement.texts.append(text) #Textbox eklendi.
+
+                max_Value = data_raw[y_column].max()
+                min_Value = data_raw[y_column].min()
+                mean_Value = data_raw[y_column].mean()
+
+                axis.text(0.98, 0.95, f"Max: {max_Value:.2f}\nMean: {mean_Value:.2f}\nMin: {min_Value:.2f}", 
+                          transform=axis.transAxes, 
+                          fontsize=8, 
+                          color="black", 
+                          verticalalignment='top', 
+                          horizontalalignment='right')
+
 
             init_Data(basement, data_raw, x_column, parameters)
             chart.canvas.mpl_connect("motion_notify_event", basement.on_MouseMove)
@@ -156,7 +170,7 @@ def on_Click_get_ClosestData(data_raw, x_column, y_column, x):
 
 def on_Click_update_CursorText(cursor_point, text, closestXData, closestYData, title):
     cursor_point.set_offsets((closestXData, closestYData))
-    text.set_text(f"{title}: {closestYData:.9f}")
+    text.set_text(f"{closestYData:.9f}")
 
 def on_Click_create_Canvas(window, figure):
     canvas = FigureCanvasTkAgg(figure, master=window)
@@ -179,6 +193,6 @@ def on_Move_get_ClosestData(basement, x, y_column):
 
 def on_Move_update_CursorText(cursor_point, text, closestXData, closestYData, title):
     cursor_point.set_offsets((closestXData, closestYData))
-    text.set_text(f"{title}: {closestYData:.9f}")
+    text.set_text(f"{closestYData:.9f}")
 #*************************************************************************************************************#
 
