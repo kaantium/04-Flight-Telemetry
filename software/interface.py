@@ -6,6 +6,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from data import EditedData, uploadCSV
 from graphics import IChart, PlotChart, GraphicManagement
 
+
 class BYG2:
 
 
@@ -23,7 +24,8 @@ class BYG2:
             basement.setWindows()                                                                            #Pencere yapılandırılmaları yapıldı.
             basement.dataDescription = basement.dataNaming()                                                 #Log dosyasındaki parametre isimleri daha anlaşılır isimler ile değiştirildi.
             basement.createPanels()                                                                          #Ekranda paneller ve içlerindeki diğer araçlar tanımlandı.
-            basement.root.bind("<Configure>", basement.resizePanels)                                         #"<Configure>" pencere boyutlanınca devreye giriyor ve resizePanels metodu çalışır
+            basement.root.bind("<Configure>", basement.resizePanels)    
+            basement.warning_shown = False  # Uyarının gösterilip gösterilmediğini takip eden değişken                                     #"<Configure>" pencere boyutlanınca devreye giriyor ve resizePanels metodu çalışır
 
 
         except Exception as e:
@@ -229,6 +231,19 @@ class BYG2:
     def chart_ADDandDelete(basement, event):
         try:
             selectedIndice = basement.lBox_ParameterSelection.curselection()
+            if not selectedIndice:  # Eğer herhangi bir parametre seçilmemişse
+                basement.figure.clear()  # Grafik ekranını temizle
+                basement.canvas.draw()  # Temizlenmiş ekranı göster
+                basement.textExplain.delete("1.0", tk.END)  # Grafik yorumlama metin kutusunu temizle
+                return
+            
+            if len(selectedIndice) > 6 and not basement.warning_shown:
+                messagebox.showwarning(
+                    "Uyarı",
+                    "BU BİR HATA DEĞİLDİR!\n\nEğer bilgisayar donanımınız yeterli değilse, daha fazla parametre seçmeniz durumunda gösterilen grafik sayısı uygulamanın yavaşlamasına neden olabilir.\n\nUygulama geliştirilirken parametre seçim kısıtlaması düşünülmüştür. Ancak proje gereksinimlerinde herhangi bir kısıtlama istenmediği için yalnızca bu uyarının eklenmesi uygun görülmüştür.\n\nBu uyarı ekranı kullanıcının sürekli aynı uyarıyı almaması için yalnız bir kere görüntülenmesi sağlanmıştır."
+                )
+                basement.warning_shown = True  # Uyarı gösterildi olarak işaretle
+
             selectedDescription = [basement.lBox_ParameterSelection.get(i) for i in selectedIndice]
             selectedParameter = [basement.variableNaming(desc) for desc in selectedDescription]
             

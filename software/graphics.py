@@ -3,7 +3,6 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from tkinter import messagebox, Toplevel
 import tkinter as tk
-from matplotlib.font_manager import FontProperties
 
 #*************************************************************************************************************#
 #***********************************GRAFİK ÇİZDİRME SINIFLARI (START)*****************************************#
