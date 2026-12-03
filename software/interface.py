@@ -1,86 +1,100 @@
-import pandas as pd
+import os
 import tkinter as tk
-from tkinter import filedialog, messagebox, font as tkFont
+from tkinter import ttk, filedialog, messagebox
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from data import EditedData, uploadCSV
-from graphics import IChart, PlotChart, GraphicManagement
+from graphics import PlotChart, ChartControls, DetailWindow, fit_Canvas
+import theme as T
+
+
+RESOURCES_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources"))
+MANY_CHARTS = 6  #Bu sayının üzerinde grafik seçilince performans notu gösterilir.
 
 
 class BYG2:
 
-
-   
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************INITIATION (START)**********************************************************************************#
 #**********************************************************************************************************************************************************************************#
-    def __init__(basement, root, edited: EditedData):
+    def __init__(self, root, edited: EditedData):
         try:
-            basement.root = root                                                                             #Pencere oluşturuldu.
-            basement.edited = edited                                                                         #Aerodinamik parametrelerin hesaplanması için planlandı.
-            basement.stringVar = tk.StringVar()                                                              #Tkinter içerisindeki araçlar ile iletişim kurulması için stringVar tanımlandı.
-            basement.plotter = PlotChart(basement.updateInfo)                                                #Grafiklerin çizimi updateInfo metoduyla tetiklenir.
-            basement.root.title("Uçuş Telemetri Verisi İnceleme Projesi (BYG2)")
-            basement.setWindows()                                                                            #Pencere yapılandırılmaları yapıldı.
-            basement.dataDescription = basement.dataNaming()                                                 #Log dosyasındaki parametre isimleri daha anlaşılır isimler ile değiştirildi.
-            basement.createPanels()                                                                          #Ekranda paneller ve içlerindeki diğer araçlar tanımlandı.
-            basement.root.bind("<Configure>", basement.resizePanels)    
-            basement.warning_shown = False  # Uyarının gösterilip gösterilmediğini takip eden değişken                                     #"<Configure>" pencere boyutlanınca devreye giriyor ve resizePanels metodu çalışır
+            self.root = root
+            self.edited = edited                                    #Aerodinamik parametrelerin hesaplanması için planlandı.
+            self.s = T.scale(root)                                  #Ekran ölçeği (yüksek DPI ekranlar için)
+            family = T.setup(root)                                  #Tkinter stilleri
+            T.setup_matplotlib(family)                              #Grafik stili
 
+            self.data_raw = None
+            self.all_Parameters = []                                #Listede gösterilebilecek tüm sütunlar (dosya sırasıyla)
+            self.visible_Parameters = []                            #Arama filtresinden geçen sütunlar
+            self.selected_Parameters = set()
 
+            self.root.title("Uçuş Telemetri Verisi İnceleme (BYG2)")
+            self.dataDescription = self.dataNaming()                #Log dosyasındaki parametre isimleri daha anlaşılır isimler ile değiştirildi.
+            self.setWindows()
+            self.createPanels()
+            self.plotter.show_empty(self.figure, "Başlamak için bir log dosyası açın", "CSV biçimindeki uçuş telemetri kaydı")
         except Exception as e:
             messagebox.showerror("HATA", f"Uygulama başlatılırken hata: {str(e)}")
 
-    def setWindows(basement):
-        window_width = 1300
-        window_height = 800
-        screen_width = basement.root.winfo_screenwidth()
-        screen_height = basement.root.winfo_screenheight()                                                      #Ekranın boyutları piksel cinsinde kaydedildi.
-        xPos = (screen_width // 2) - (window_width // 2)
-        yPos = (screen_height // 2) - (window_height // 2)
-        basement.root.geometry(f"{window_width}x{window_height}+{xPos}+{yPos}")                                 #Pencerenin boyutu ayarlandı.
+    def px(self, value):
+        return int(value * self.s)
 
-    def dataNaming(basement):
-        return {                                                                                                #Açıklamalar mail ile gelen tablodan alındı.
-            "time_sn": "Kayıt Zamanı",
-            "ctrlong": "Boylamsal Kontrol Durumu",
-            "ctrlatr": "Yatış Kontrol Durumu",
-            "ax_m_s2": "X Yönünde İvme [m*(s^2)]",
-            "ay_m_s2": "Y Yönünde İvme [m*(s^2)]",
-            "az_m_s2": "Z Yönünde İvme [m*(s^2)]",
-            "p_rad_s": "Yatış Hızı [rad*s]",
-            "q_rad_s": "Dikilme Hızı [rad*s]",
-            "r_rad_s": "Sapma Hızı [rad*s]",
-            "quat_e0": "Duruş Açısı Quaterniyonu W Komponenti",
-            "quat_ex": "Duruş Açısı Quaterniyonu X Komponenti",
-            "quat_ey": "Duruş Açısı Quaterniyonu Y Komponenti",
-            "quat_ez": "Duruş Açısı Quaterniyonu Z Komponenti",
-            "alpha_rad": "Hava Aracı Hücum Açısı [rad]",
-            "beta_rad": "Hava Aracı Kayış Açısı [rad]",
-            "tas_m_s": "Hava Aracı Gerçek Hava Hızı [m*s]",
-            "de_rad": "Hava Aracı Elevator Açılması [rad]",
-            "dr_rad": "Hava Aracı Dümen Açısı [rad]",
-            "da_rad": "Hava Aracı Kanatçık Açısı [rad]",
-            "mass_kg": "Hava Aracı Kütlesi [kg]",
-            "thrust_N_1": "Hava Aracı İtkisi [N]",
-            "lat_rad": "Enlem [rad]",
-            "lon_rad": "Boylam [rad]",
-            "alt_m": "İrtifa [m]",
-            "rho" : "Hava Yoğunluğu [kg/(m^3)]",
-            "CL": "Kaldırma Katsayısı",
-            "CD": "Sürükleme Katsayısı",
-            "Cm": "Moment Katsayısı",
-            "roll_rad": "Roll Açısı [rad]",
-            "pitch_rad": "Pitch Açısı [rad]",
-            "yaw_rad": "Yaw Açısı [rad]",
-            "north_m": "Kuzey Koordinatı [m]",
-            "east_m": "Doğu Koordinatı [m]",
-            "down_m": "Aşağı Koordinatı [m]",
-            "u": "X Yönünde Hız Komponenti",
-            "v": "Y Yönünde Hız Komponenti",
-            "w": "Z Yönünde Hız Komponenti"
+    def setWindows(self):
+        window_width, window_height = self.px(1320), self.px(820)
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        window_width = min(window_width, screen_width - 40)
+        window_height = min(window_height, screen_height - 80)
+        xPos = (screen_width - window_width) // 2
+        yPos = (screen_height - window_height) // 3
+        self.root.geometry(f"{window_width}x{window_height}+{xPos}+{yPos}")
+        self.root.minsize(self.px(900), self.px(560))
+
+    def dataNaming(self):
+        return {                                                    #Açıklamalar mail ile gelen tablodan alındı.
+            "time_sn": "Zaman (s)",
+            "ctrlong": "Boylamsal kontrol durumu",
+            "ctrlatr": "Yatış kontrol durumu",
+            "ax_m_s2": "X ivmesi (m/s²)",
+            "ay_m_s2": "Y ivmesi (m/s²)",
+            "az_m_s2": "Z ivmesi (m/s²)",
+            "p_rad_s": "Yatış hızı p (rad/s)",
+            "q_rad_s": "Dikilme hızı q (rad/s)",
+            "r_rad_s": "Sapma hızı r (rad/s)",
+            "quat_e0": "Quaternion e0 (w)",
+            "quat_ex": "Quaternion ex",
+            "quat_ey": "Quaternion ey",
+            "quat_ez": "Quaternion ez",
+            "alpha_rad": "Hücum açısı α (rad)",
+            "beta_rad": "Kayış açısı β (rad)",
+            "tas_m_s": "Gerçek hava hızı (m/s)",
+            "de_rad": "Elevatör açısı (rad)",
+            "dr_rad": "Dümen açısı (rad)",
+            "da_rad": "Kanatçık açısı (rad)",
+            "mass_kg": "Kütle (kg)",
+            "thrust_N_1": "İtki (N)",
+            "lat_rad": "Enlem (rad)",
+            "lon_rad": "Boylam (rad)",
+            "alt_m": "İrtifa (m)",
+            "rho": "Hava yoğunluğu (kg/m³)",
+            "CL": "Kaldırma katsayısı CL",
+            "CD": "Sürükleme katsayısı CD",
+            "Cm": "Moment katsayısı Cm",
+            "roll_rad": "Roll açısı φ (rad)",
+            "pitch_rad": "Pitch açısı θ (rad)",
+            "yaw_rad": "Yaw açısı ψ (rad)",
+            "north_m": "Kuzey konumu (m)",
+            "east_m": "Doğu konumu (m)",
+            "down_m": "Aşağı konumu (m)",
+            "u": "Gövde hızı u (m/s)",
+            "v": "Gövde hızı v (m/s)",
+            "w": "Gövde hızı w (m/s)",
         }
-    
+
+    def label_Of(self, column):
+        return self.dataDescription.get(column, column)
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************INITIATION (STOP)***********************************************************************************#
 #**********************************************************************************************************************************************************************************#
@@ -92,89 +106,144 @@ class BYG2:
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************CREATE PANELS (START)*******************************************************************************#
 #**********************************************************************************************************************************************************************************#
+    def createPanels(self):
+        self.root.columnconfigure(0, weight=0)
+        self.root.columnconfigure(1, weight=0)
+        self.root.columnconfigure(2, weight=1)
+        self.root.rowconfigure(0, weight=1)
 
-    def createPanels(basement):
-        try:                                                    #Araçların oluşturulması ayarlandı.
-            basement.createPanels_FileSelection()
-            basement.createPanels_ParameterSelection()
-            basement.createPanels_Explain() 
-            basement.createPanels_Graphics()
-            basement.createPanels_Graphics_Toolbar()
-        except Exception as e:
-            messagebox.showerror("HATA", f"Araçlar oluşturulurken hata: {str(e)}")
+        self.sidebar = ttk.Frame(self.root, style="Sidebar.TFrame", width=self.px(300))
+        self.sidebar.grid(row=0, column=0, sticky="ns")
+        self.sidebar.grid_propagate(False)
+        self.sidebar.columnconfigure(0, weight=1)
 
-    def createPanels_FileSelection(basement):
-        #----------------------------------------------#
-        basement.gBox_FileSelection = tk.LabelFrame(basement.root, text="Log Dosyası Seç")
-        basement.gBox_FileSelection.place(relx=0.01, rely=0.01, relwidth=0.23, relheight=0.1)                                           #Yerleşim '0' ile '1' arasında yer alan değişkenler ile belirlendi. Sırasıyla x eksenindeki koordinat, y eksenindeki koordinat, genişlik ve uzunluk.
-        #----------------------------------------------#
-        basement.btn_Load = tk.Button(basement.gBox_FileSelection, text="Log Dosyasını İçeri Aktar", command=basement.fileLoad)
-        basement.btn_Load.pack(pady=2)                                                                                                  # pady=2 : 2 piksel boşluk bırak
-        #----------------------------------------------#
-        basement.lbl_FileName = tk.Label(basement.gBox_FileSelection, text="")
-        basement.lbl_FileName.pack()
-        #----------------------------------------------#
-        basement.lbl_LoadingStatu = tk.Label(basement.gBox_FileSelection, text="")
-        basement.lbl_LoadingStatu.pack()
-        #----------------------------------------------#
-        basement.resize_gBox_FileSelection()                                                                                             #Ekran boyutuna göre uyumsuzluk yaşandığı için bu metot geliştirildi.
+        ttk.Separator(self.root, orient="vertical").grid(row=0, column=1, sticky="ns")
 
-    def resize_gBox_FileSelection(basement):
-        basement.gBox_FileSelection.update_idletasks()                                      #İşlemlerden önce tüm görevler tamamlandı.
+        self.main = ttk.Frame(self.root, style="Main.TFrame")
+        self.main.grid(row=0, column=2, sticky="nsew")
 
-        height_gBox_FileSelection = basement.gBox_FileSelection.winfo_height()
+        self.createPanels_Header()
+        self.createPanels_FileSelection()
+        self.createPanels_ParameterSelection()
+        self.createPanels_Explain()
+        self.createPanels_Graphics()
 
-        fontSize_btn_Load = int(height_gBox_FileSelection * 0.15)                           #Butonun yazı boyutu groupbox'a göre oranlandı.
-        fontSize_lbl_LoadingStatu = int(height_gBox_FileSelection * 0.1)                    #Yüklenme durumunu gösteren labelin yazı boyutu groupbox'a göre oranlandı.
-        font_btn_Load = tkFont.Font(size=fontSize_btn_Load)                                 #Araç belirlenen değere göre oluşturuldu.
-        font_lbl_FileName = tkFont.Font(size=fontSize_lbl_LoadingStatu)                     #Araç belirlenen değere göre oluşturuldu.
+    #--------------------------------------------KENAR ÇUBUĞU--------------------------------------------#
+    def section(self, row, text, top=20):
+        ttk.Label(self.sidebar, text=text, style="Section.TLabel").grid(
+            row=row, column=0, sticky="w", padx=self.px(20), pady=(self.px(top), self.px(8)))
 
-        basement.btn_Load.config(font=font_btn_Load)
-        basement.lbl_FileName.config(font=font_lbl_FileName)
-        basement.lbl_LoadingStatu.config(font=font_lbl_FileName)                            #Ekranda güncellenmeler yapıldı.
+    def createPanels_Header(self):
+        header = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        header.grid(row=0, column=0, sticky="ew", padx=self.px(20), pady=(self.px(20), 0))
+        ttk.Label(header, text="Uçuş telemetrisi", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text="Log inceleme ve aerodinamik hesaplar", style="Muted.TLabel").pack(anchor="w", pady=(self.px(2), 0))
 
-    def createPanels_Graphics(basement):
-        basement.gBox_Graphics = tk.LabelFrame(basement.root, text="Grafik")
-        basement.gBox_Graphics.place(relx=0.25, rely=0.01, relwidth=0.74, relheight=0.98)
-        basement.figure = Figure(figsize=(5, 4), dpi=100)                                           #Grafiklerin çizildiği alan ayarlandı.
-        basement.canvas = FigureCanvasTkAgg(basement.figure, master=basement.gBox_Graphics)         #Kanvas Figüre yerleştirildi.
-        basement.canvas.get_tk_widget().pack(fill="both", expand=True)                              #Groupbox'ın içine dolduruldu.
+    def createPanels_FileSelection(self):
+        self.section(1, "Log dosyası", top=24)
+        box = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        box.grid(row=2, column=0, sticky="ew", padx=self.px(20))
+        self.btn_Load = ttk.Button(box, text="CSV dosyası aç…", style="Primary.TButton",
+                                   takefocus=False, command=self.fileLoad)
+        self.btn_Load.pack(anchor="w")
+        self.lbl_FileName = ttk.Label(box, text="Dosya seçilmedi", style="Muted.TLabel")
+        self.lbl_FileName.pack(anchor="w", pady=(self.px(10), 0))
+        self.lbl_LoadingStatu = ttk.Label(box, text="", style="Muted.TLabel")
+        self.lbl_LoadingStatu.pack(anchor="w", pady=(self.px(2), 0))
 
-    def createPanels_ParameterSelection(basement):
-        basement.gBox_ParameterSelection = tk.LabelFrame(basement.root, text="Parametre Seçimi")
-        basement.gBox_ParameterSelection.place(relx=0.01, rely=0.12, relwidth=0.23, relheight=0.35)
-        basement.lbl_ParameterSelection = tk.Label(basement.gBox_ParameterSelection, text="Parametre Seçin:")
-        basement.lbl_ParameterSelection.pack()
-        basement.lBox_ParameterSelection = tk.Listbox(basement.gBox_ParameterSelection, selectmode=tk.MULTIPLE)
-        basement.lBox_ParameterSelection.pack(fill="both", expand=True)
-        basement.lBox_ParameterSelection.bind("<<ListboxSelect>>", basement.chart_ADDandDelete)
+    def createPanels_ParameterSelection(self):
+        head = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        head.grid(row=3, column=0, sticky="ew", padx=self.px(20), pady=(self.px(24), self.px(8)))
+        ttk.Label(head, text="Parametreler", style="Section.TLabel").pack(side="left")
+        self.btn_Clear = ttk.Button(head, text="Temizle", style="Link.TButton", takefocus=False,
+                                    command=self.clearSelection)
+        self.btn_Clear.pack(side="right")
+        self.lbl_SelectedCount = ttk.Label(head, text="", style="Muted.TLabel")
+        self.lbl_SelectedCount.pack(side="right", padx=(0, self.px(10)))
 
-    def createPanels_Explain(basement):
-        basement.gBox_Explain = tk.LabelFrame(basement.root, text="Grafik Yorumlama")
-        basement.gBox_Explain.place(relx=0.01, rely=0.48, relwidth=0.23, relheight=0.43)
-        basement.rtBox_Explain = tk.Frame(basement.gBox_Explain)
-        basement.rtBox_Explain.pack(fill="both", expand=True)
-        basement.scrollbar = tk.Scrollbar(basement.rtBox_Explain)
-        basement.scrollbar.pack(side="right", fill="y")
-        basement.textExplain = tk.Text(basement.rtBox_Explain, yscrollcommand=basement.scrollbar.set)
-        basement.textExplain.pack(side="left", fill="both", expand=True)
-        basement.scrollbar.config(command=basement.textExplain.yview)
+        self.searchVar = tk.StringVar()
+        self.ent_Search = ttk.Entry(self.sidebar, textvariable=self.searchVar)
+        self.ent_Search.grid(row=4, column=0, sticky="ew", padx=self.px(20))
+        self.placeholder = "Ara"
+        self.ent_Search.bind("<FocusIn>", self._search_FocusIn)
+        self.ent_Search.bind("<FocusOut>", self._search_FocusOut)
+        self._search_FocusOut()
+        self.searchVar.trace_add("write", lambda *a: self.listUpdate())
 
-    def createPanels_Graphics_Toolbar(basement):
-        basement.gBox_GraphController = tk.LabelFrame(basement.root, text="Grafik Kontrolleri")
-        basement.gBox_GraphController.place(relx=0.01, rely=0.92, relwidth=0.23, relheight=0.07)
-        basement.toolbar = GraphicManagement(basement.canvas, basement.gBox_GraphController)
-        basement.toolbar.update()
+        frame = tk.Frame(self.sidebar, bg=T.SURFACE, highlightthickness=1,
+                         highlightbackground=T.BORDER, highlightcolor=T.BORDER)
+        frame.grid(row=5, column=0, sticky="nsew", padx=self.px(20), pady=(self.px(8), 0))
+        self.sidebar.rowconfigure(5, weight=3)
+        self.lBox_ParameterSelection = tk.Listbox(
+            frame, selectmode=tk.MULTIPLE, exportselection=False, activestyle="none",
+            bd=0, highlightthickness=0, relief="flat", bg=T.SURFACE, fg=T.INK,
+            selectbackground=T.SELECT_BG, selectforeground=T.ACCENT, font=(T.FONT, 9))
+        scroll = ttk.Scrollbar(frame, orient="vertical", style="Thin.Vertical.TScrollbar",
+                               command=self.lBox_ParameterSelection.yview)
+        self.lBox_ParameterSelection.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y", pady=self.px(2))
+        self.lBox_ParameterSelection.pack(side="left", fill="both", expand=True, padx=(self.px(6), 0), pady=self.px(4))
+        self.lBox_ParameterSelection.bind("<<ListboxSelect>>", self.chart_ADDandDelete)
+        self.updateSelectedCount()
 
+    def _search_FocusIn(self, event=None):
+        if self.ent_Search.cget("style") == "Placeholder.TEntry":
+            self.ent_Search.configure(style="TEntry")
+            self.searchVar.set("")
 
+    def _search_FocusOut(self, event=None):
+        if not self.searchVar.get():
+            self.ent_Search.configure(style="Placeholder.TEntry")
+            self.searchVar.set(self.placeholder)
 
-    def resizePanels(basement, event):
-            try:
-                basement.canvas.get_tk_widget().place_configure(relwidth=1, relheight=1)
-                basement.resize_gBox_FileSelection()
-            except Exception as e:
-                messagebox.showerror("HATA", f"Pencere boyutlandırılırken hata: {str(e)}")
+    def searchText(self):
+        if self.ent_Search.cget("style") == "Placeholder.TEntry":
+            return ""
+        return self.searchVar.get().strip().lower()
 
+    def createPanels_Explain(self):
+        head = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        head.grid(row=6, column=0, sticky="ew", padx=self.px(20), pady=(self.px(24), self.px(6)))
+        ttk.Label(head, text="İmleç", style="Section.TLabel").pack(side="left")
+        self.lbl_CursorTime = ttk.Label(head, text="", style="Muted.TLabel")
+        self.lbl_CursorTime.pack(side="right")
+
+        self.textExplain = ttk.Treeview(self.sidebar, columns=("value",), show="tree",
+                                        style="Readout.Treeview", selectmode="none", height=6)
+        self.textExplain.column("#0", anchor="w", stretch=True)
+        self.textExplain.column("value", anchor="e", width=self.px(90), stretch=False)
+        self.textExplain.grid(row=7, column=0, sticky="nsew", padx=self.px(14), pady=(0, self.px(16)))
+        self.lbl_CursorHint = ttk.Label(self.sidebar, text="Grafik seçildiğinde, imlecin altındaki\ndeğerler burada görünür.", style="Muted.TLabel", justify="left")
+        self.lbl_CursorHint.grid(row=7, column=0, sticky="nw", padx=self.px(20))
+        self.sidebar.rowconfigure(7, weight=2)
+
+    #--------------------------------------------GRAFİK ALANI--------------------------------------------#
+    def createPanels_Graphics(self):
+        self.main.columnconfigure(0, weight=1)
+        self.main.rowconfigure(2, weight=1)
+
+        header = ttk.Frame(self.main, style="Main.TFrame", padding=(self.px(20), self.px(16), self.px(20), self.px(14)))
+        header.grid(row=0, column=0, sticky="ew")
+        titles = ttk.Frame(header, style="Main.TFrame")
+        titles.pack(side="left")
+        ttk.Label(titles, text="Zaman serileri", style="MainTitle.TLabel").pack(anchor="w")
+        self.lbl_ChartInfo = ttk.Label(titles, text="Dosya yüklenmedi", style="MainMuted.TLabel")
+        self.lbl_ChartInfo.pack(anchor="w", pady=(self.px(2), 0))
+
+        ttk.Separator(self.main).grid(row=1, column=0, sticky="ew")
+
+        body = ttk.Frame(self.main, style="Main.TFrame")
+        body.grid(row=2, column=0, sticky="nsew")
+        self.figure = Figure(dpi=100, layout="constrained")
+        self.figure.get_layout_engine().set(w_pad=0.12, h_pad=0.1, hspace=0.06, wspace=0.06)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=body)
+        self.canvas.get_tk_widget().configure(highlightthickness=0, bg=T.SURFACE)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=self.px(8), pady=self.px(8))
+        fit_Canvas(self.canvas)
+
+        self.controls = ChartControls(header, self.canvas)
+        self.controls.pack(side="right")
+        self.plotter = PlotChart(self.updateInfo, self.controls.is_navigating, self.openDetail)
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************CREATE PANELS (END)*********************************************************************************#
 #**********************************************************************************************************************************************************************************#
@@ -183,99 +252,137 @@ class BYG2:
 
 
 
-
-
-
-
-
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************USING APP (START)***********************************************************************************#
 #**********************************************************************************************************************************************************************************#
-    def fileLoad(basement):
+    def fileLoad(self):
         try:
-            file_path = filedialog.askopenfilename()
-            if file_path:
-                basement.data_raw = basement.fileProcess(file_path)
-                if basement.data_raw is not None:
-                    basement.listUpdate()
-                    basement.lbl_FileName.config(text=file_path.split("/")[-1])                 #("/") ifadesiyle dosya yolu bu seperatörle bölünür listeye yazılır.[-1] ifadesiyle listenin son elemanı seçilir.
-                    basement.lbl_LoadingStatu.config(text="Dosya başarıyla yüklendi.")
-                else:
-                    basement.lbl_LoadingStatu.config(text="Dosya yüklenemedi.")
-            else:
-                basement.lbl_LoadingStatu.config(text="Dosya yüklenemedi.")
+            initial = RESOURCES_DIR if os.path.isdir(RESOURCES_DIR) else None
+            file_path = filedialog.askopenfilename(
+                title="Log dosyası seç", initialdir=initial,
+                filetypes=[("CSV dosyaları", "*.csv"), ("Tüm dosyalar", "*.*")])
+            if not file_path:
+                return                                                                  #Kullanıcı vazgeçti; mevcut durum korunur.
+            data = self.fileProcess(file_path)
+            if data is None:
+                self.lbl_LoadingStatu.configure(text="Dosya yüklenemedi", style="Error.TLabel")
+                return
+
+            self.data_raw = data
+            self.all_Parameters = [col for col in data.columns if col != "time_sn"]
+            self.selected_Parameters = set()
+            self.fileName = os.path.basename(file_path)
+            self.lbl_FileName.configure(text=self.fileName, style="TLabel")
+            self.lbl_LoadingStatu.configure(text=self.fileSummary(data), style="Muted.TLabel")
+            self.listUpdate()
+            self.chart_Redraw()
         except Exception as e:
             messagebox.showerror("HATA", f"Dosya yüklenirken hata: {str(e)}")
-            basement.lbl_LoadingStatu.config(text="Dosya yüklenemedi.")
+            self.lbl_LoadingStatu.configure(text="Dosya yüklenemedi", style="Error.TLabel")
 
-    def fileProcess(basement, file_path):
+    def fileSummary(self, data):
+        rows = str(len(data))
+        if "time_sn" in data.columns and len(data) > 1:
+            t = data["time_sn"]
+            duration = f"{t.iloc[-1] - t.iloc[0]:.1f}"
+            step = t.diff().median()
+            rate = f" · {1 / step:.0f} Hz" if step and step > 0 else ""
+            return f"{rows} kayıt · {duration} s{rate}"
+        return f"{rows} kayıt"
+
+    def fileProcess(self, file_path):
         try:
-            data_raw = uploadCSV(file_path)                                                     #data.py dosyası içerisinden metoda erişim yapıldı.
-            if data_raw is not None:
-                return basement.edited.process(data_raw)
-            else:
+            data_raw = uploadCSV(file_path)                                             #data.py dosyası içerisinden metoda erişim yapıldı.
+            if data_raw is None:
                 return None
+            if "time_sn" not in data_raw.columns:
+                messagebox.showerror("HATA", "Dosyada 'time_sn' (zaman) sütunu bulunamadı.")
+                return None
+            return self.edited.process(data_raw)
         except Exception as e:
             messagebox.showerror("HATA", f"Dosya işlenirken hata: {str(e)}")
             return None
 
-    def listUpdate(basement):
+    def listUpdate(self):
         try:
-            basement.lBox_ParameterSelection.delete(0, tk.END)                                                                      #Listbox temizlendi.
-            listbox_values = [basement.dataDescription.get(col, col) for col in basement.data_raw.columns if col != 'time_sn']      #Başlıklandırma yapıldı.
-            for value in listbox_values:                                                                                            #Listbox'a ilave etme
-                basement.lBox_ParameterSelection.insert(tk.END, value)
+            query = self.searchText()
+            self.visible_Parameters = [p for p in self.all_Parameters
+                                       if not query or query in self.label_Of(p).lower() or query in p.lower()]
+            self.lBox_ParameterSelection.delete(0, tk.END)
+            for i, p in enumerate(self.visible_Parameters):
+                self.lBox_ParameterSelection.insert(tk.END, "  " + self.label_Of(p))
+                if p in self.selected_Parameters:
+                    self.lBox_ParameterSelection.selection_set(i)
         except Exception as e:
-            messagebox.showerror("HATA", f"Listbox güncellenirken hata: {str(e)}")
+            messagebox.showerror("HATA", f"Liste güncellenirken hata: {str(e)}")
 
-    def chart_ADDandDelete(basement, event):
+    def chart_ADDandDelete(self, event=None):
+        selected_now = set(self.lBox_ParameterSelection.curselection())
+        for i, p in enumerate(self.visible_Parameters):                                 #Filtre dışında kalan seçimler korunur.
+            if i in selected_now:
+                self.selected_Parameters.add(p)
+            else:
+                self.selected_Parameters.discard(p)
+        self.chart_Redraw()
+
+    def clearSelection(self):
+        self.selected_Parameters = set()
+        self.lBox_ParameterSelection.selection_clear(0, tk.END)
+        self.chart_Redraw()
+
+    def updateSelectedCount(self):
+        n = len(self.selected_Parameters)
+        self.lbl_SelectedCount.configure(text=f"{n} seçili" if n else "")
+        self.btn_Clear.state(["!disabled"] if n else ["disabled"])
+
+    def chart_Redraw(self):
         try:
-            selectedIndice = basement.lBox_ParameterSelection.curselection()
-            if not selectedIndice:  # Eğer herhangi bir parametre seçilmemişse
-                basement.figure.clear()  # Grafik ekranını temizle
-                basement.canvas.draw()  # Temizlenmiş ekranı göster
-                basement.textExplain.delete("1.0", tk.END)  # Grafik yorumlama metin kutusunu temizle
-                return
-            
-            if len(selectedIndice) > 6 and not basement.warning_shown:
-                messagebox.showwarning(
-                    "Uyarı",
-                    "BU BİR HATA DEĞİLDİR!\n\nEğer bilgisayar donanımınız yeterli değilse, daha fazla parametre seçmeniz durumunda gösterilen grafik sayısı uygulamanın yavaşlamasına neden olabilir.\n\nUygulama geliştirilirken parametre seçim kısıtlaması düşünülmüştür. Ancak proje gereksinimlerinde herhangi bir kısıtlama istenmediği için yalnızca bu uyarının eklenmesi uygun görülmüştür.\n\nBu uyarı ekranı kullanıcının sürekli aynı uyarıyı almaması için yalnız bir kere görüntülenmesi sağlanmıştır."
-                )
-                basement.warning_shown = True  # Uyarı gösterildi olarak işaretle
+            self.updateSelectedCount()
+            selected = [p for p in self.all_Parameters if p in self.selected_Parameters]   #Dosyadaki sıra korunur.
+            self.textExplain.delete(*self.textExplain.get_children())
+            self.lbl_CursorTime.configure(text="")
 
-            selectedDescription = [basement.lBox_ParameterSelection.get(i) for i in selectedIndice]
-            selectedParameter = [basement.variableNaming(desc) for desc in selectedDescription]
-            
-            if selectedParameter:
-                basement.plotter.plot(basement.figure, basement.data_raw, 'time_sn', selectedParameter, selectedDescription)
-                basement.canvas.draw()                                                                                              #Grafiği çiz
+            if self.data_raw is None:
+                return
+            if not selected:
+                self.lbl_CursorHint.grid()
+                self.controls.set_enabled(False)
+                self.lbl_ChartInfo.configure(text=self.fileName)
+                self.plotter.show_empty(self.figure, "Soldaki listeden parametre seçin",
+                                        "Birden fazla seçim yapılabilir · ayrıntı için grafiğe çift tıklayın")
+                return
+
+            self.lbl_CursorHint.grid_remove()
+            for p in selected:
+                self.textExplain.insert("", tk.END, iid=p, text=self.label_Of(p), values=("—",))
+
+            info = f"{self.fileName} · {len(selected)} grafik"
+            if len(selected) > MANY_CHARTS:
+                info += " · çok sayıda grafik etkileşimi yavaşlatabilir"
+            self.lbl_ChartInfo.configure(text=info)
+
+            self.controls.set_enabled(True)
+            self.plotter.plot(self.figure, self.data_raw, "time_sn", selected, [self.label_Of(p) for p in selected])
+            self.controls.reset()
         except Exception as e:
             messagebox.showerror("HATA", f"Grafik çizilirken hata: {str(e)}")
 
-    def variableNaming(basement, description):
-        try:                                                                                                                        #dataDescription sözlüğünde eşleme yapar
-            return next((key for key, value in basement.dataDescription.items() if value == description), None)
-        except Exception as e:
-            messagebox.showerror("HATA", f"Değişken açıklamasından anahtar alınırken hata: {str(e)}")
-            return None
-        
-    def updateInfo(basement, textExplain):
+    def updateInfo(self, t, values):
+        if t is None:
+            self.lbl_CursorTime.configure(text="")
+            for item in self.textExplain.get_children():
+                self.textExplain.set(item, "value", "—")
+            return
+        self.lbl_CursorTime.configure(text=f"t = {t:.2f} s")
+        for p, value in values:
+            if self.textExplain.exists(p):
+                self.textExplain.set(p, "value", T.fmt_value(value))
+
+    def openDetail(self, parameter, title):
         try:
-            basement.textExplain.delete("1.0", tk.END)
-            for line in textExplain.split("\n"):
-                if ": " in line:
-                    param, value = line.split(": ")
-                    param_name = basement.dataDescription.get(param.strip(), param.strip())
-                    basement.textExplain.insert(tk.END, param_name + "\n", ("bold",))
-                    basement.textExplain.insert(tk.END, value + "\n\n")
-                else:
-                    basement.textExplain.insert(tk.END, line + "\n")
-            basement.textExplain.tag_configure("bold", font=("TkDefaultFont", 10, "bold"))
+            DetailWindow(self.root, self.data_raw, "time_sn", parameter, title)
         except Exception as e:
-            messagebox.showerror("HATA", f"Bilgi güncellenirken hata: {str(e)}")
-
-
+            messagebox.showerror("HATA", f"Grafik detay penceresi oluşturulurken hata: {str(e)}")
 #**********************************************************************************************************************************************************************************#
 #******************************************************************************USING APP (END)*************************************************************************************#
 #**********************************************************************************************************************************************************************************#

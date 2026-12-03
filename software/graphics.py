@@ -1,197 +1,281 @@
 import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from tkinter import messagebox, Toplevel
 import tkinter as tk
+from tkinter import ttk, messagebox
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+import theme as T
+
 
 #*************************************************************************************************************#
 #***********************************GRAFİK ÇİZDİRME SINIFLARI (START)*****************************************#
 #*************************************************************************************************************#
 class IChart: #SOLID prensiblerine uygunluk, bağımlılığın azaltılması ve geliştilebilirlik için arayüz sınıfı kullanılmıştır.
-    def plot(basement, chart, data_raw, x_column, parameters, y_labels):
-        pass
+    def plot(self, figure, data_raw, x_column, parameters, y_labels):
+        raise NotImplementedError
+
 
 class PlotChart(IChart):
-    def __init__(basement, updateChartPoint):
-        basement.imlec = []  #Mouse hareketini içinde barındıran listedir.
-        basement.updateChartPoint = updateChartPoint  #Mouse hareket bilgisini günceller.
+    '''
+    Seçilen her parametreyi ortak zaman eksenli ayrı bir grafikte çizer.
+    İmleç (dikey çizgi + nokta) blitting ile çizilir: fare hareketinde yalnızca imleç güncellenir,
+    tüm figür yeniden çizilmez.
+        on_cursor(t, [(parametre, değer), ...])  -> imleç hareket ettiğinde; ayrılınca on_cursor(None, None)
+        is_navigating()                          -> kaydırma / yakınlaştırma modu açık mı
+        on_open_detail(parametre, başlık)        -> grafiğe çift tıklanınca (None ise kapalı)
+    '''
+    def __init__(self, on_cursor, is_navigating=lambda: False, on_open_detail=None):
+        self.on_cursor = on_cursor
+        self.is_navigating = is_navigating
+        self.on_open_detail = on_open_detail
+        self.figure = None
+        self.axes = []
+        self.cursors = []
+        self._cids = []
+        self._background = None
 
-    def plot(basement, chart, data_raw, x_column, parameters, y_labels):
+    #------------------------------------------------------------------------------------------#
+    def show_empty(self, figure, line1, line2=""):
+        self._reset(figure)
+        figure.text(0.5, 0.515, line1, ha="center", va="center", color=T.INK, fontsize=10)
+        if line2:
+            figure.text(0.5, 0.48, line2, ha="center", va="center", color=T.INK_2, fontsize=8.5)
+        figure.canvas.draw_idle()
+
+    def plot(self, figure, data_raw, x_column, parameters, y_labels):
         try:
-            chart.clear()  #Grafikler temizlendi.
+            self._reset(figure)
+            self.x = data_raw[x_column].to_numpy(dtype=float)
+            self.parameters = list(parameters)
+            self.y = {p: data_raw[p].to_numpy(dtype=float) for p in parameters}
 
-            number_Parameter = len(parameters)  # Parametre sayısını sakladı.
-            rows = int(np.ceil(np.sqrt(number_Parameter)))  #Grafik yerleşim düzeni ayarlandı.
-            cols = int(np.ceil(number_Parameter / rows))  #Grafik yerleşim düzeni ayarlandı.
+            n = len(parameters)
+            cols = 1 if n <= 3 else (2 if n <= 8 else 3)
+            rows = int(np.ceil(n / cols))
+            grid = figure.subplots(rows, cols, sharex=True, squeeze=False)
 
-            basement.eksen = [] #Grafik eksenlerini tutar.
-            basement.imlec = [] #İmlecin konumunu tutar.
-            basement.texts = [] #Yorumlama ekranında yazan veriyi tutar.
+            for i, axis in enumerate(grid.flat):
+                if i >= n:
+                    axis.set_visible(False)
+                    continue
+                p, title = parameters[i], y_labels[i]
+                y = self.y[p]
 
-            for i, (y_column, title) in enumerate(zip(parameters, y_labels)):
-                axis = create_Charts(chart, rows, cols, i, data_raw, x_column, y_column, title)
-                conf_MouseMovement(axis, basement, data_raw, x_column, y_column, title)
-                
+                axis.plot(self.x, y, color=T.SERIES, linewidth=1.4)
+                axis.set_title(title, loc="left")
+                if cols <= 2:
+                    axis.set_title(stats_Text(y), loc="right", color=T.INK_2, fontsize=7.5)
+                axis.margins(x=0, y=0.1)
 
-                basement.eksen.append(axis) #Grafik eksenini listeye eklendi.
-                basement.imlec.append(axis.scatter([], [], color='red'))  # İmleç eklendi.
-                text = axis.text(0.02, 0.95, '', transform=axis.transAxes, fontsize=8, color="black", verticalalignment='top')
-                basement.texts.append(text) #Textbox eklendi.
+                below = i + cols
+                is_bottom = below >= n
+                axis.tick_params(labelbottom=is_bottom)
+                if is_bottom:
+                    axis.set_xlabel("Zaman (s)")
 
-                max_Value = data_raw[y_column].max()
-                min_Value = data_raw[y_column].min()
-                mean_Value = data_raw[y_column].mean()
+                vline = axis.axvline(self.x[0], color=T.CURSOR, linewidth=0.8, animated=True, visible=False)
+                (dot,) = axis.plot([], [], "o", markersize=6, markerfacecolor=T.SERIES,
+                                   markeredgecolor=T.SURFACE, markeredgewidth=1.5,
+                                   animated=True, visible=False, zorder=5)
+                self.axes.append(axis)
+                self.cursors.append((vline, dot, p))
 
-                axis.text(0.98, 0.95, f"Max: {max_Value:.2f}\nMean: {mean_Value:.2f}\nMin: {min_Value:.2f}", 
-                          transform=axis.transAxes, 
-                          fontsize=8, 
-                          color="black", 
-                          verticalalignment='top', 
-                          horizontalalignment='right')
-
-
-            init_Data(basement, data_raw, x_column, parameters)
-            chart.canvas.mpl_connect("motion_notify_event", basement.on_MouseMove)
+            canvas = figure.canvas
+            self._cids = [
+                canvas.mpl_connect("draw_event", self._on_draw),
+                canvas.mpl_connect("motion_notify_event", self._on_move),
+                canvas.mpl_connect("figure_leave_event", lambda e: self._hide()),
+                canvas.mpl_connect("button_press_event", self._on_click),
+            ]
+            canvas.draw_idle()
         except Exception as e:
             messagebox.showerror("Hata", f"Grafikler oluşturulurken hata: {str(e)}")
-    
-    def on_Click(basement, event, ax, data_raw, x_column, y_column, title):
+
+    #------------------------------------------------------------------------------------------#
+    def _reset(self, figure):
+        if self.figure is not None:
+            for cid in self._cids:
+                self.figure.canvas.mpl_disconnect(cid)
+        self._cids = []
+        self._background = None
+        self.axes = []
+        self.cursors = []
+        self.figure = figure
+        figure.clear()
+
+    def _on_draw(self, event):
+        self._background = self.figure.canvas.copy_from_bbox(self.figure.bbox)
+        if any(v.get_visible() for v, _, _ in self.cursors):
+            self._blit()
+
+    def _blit(self):
+        canvas = self.figure.canvas
+        if self._background is None:
+            return
+        canvas.restore_region(self._background)
+        for vline, dot, _ in self.cursors:
+            if vline.get_visible():
+                self.figure.draw_artist(vline)
+                self.figure.draw_artist(dot)
+        canvas.blit(self.figure.bbox)
+
+    def _hide(self):
+        if not self.cursors or not self.cursors[0][0].get_visible():
+            return
+        for vline, dot, _ in self.cursors:
+            vline.set_visible(False)
+            dot.set_visible(False)
+        self._blit()
+        self.on_cursor(None, None)
+
+    def _on_move(self, event):
         try:
-            if event.inaxes != ax: #Pencere üzerinde tıklama noktası grafik içinde mi?
+            if event.inaxes not in self.axes or event.xdata is None:
+                self._hide()
                 return
-
-            form_Graphics = on_Click_create_ChartDetails(title) #Yeni pencere oluşturuldu.
-            figure, form_Graphics_ax = on_Click_create_FigAxis(data_raw, x_column, y_column, title) 
-            new_cursor_point, new_text = on_Click_add_CursorText(form_Graphics_ax, title)
-
-            def on_MouseMove_New(event): 
-                try:
-                    if not event.inaxes: #İmleç grafik içerisinde mi 
-                        return
-
-                    x = event.xdata
-                    if x is None:
-                        return
-
-                    closestXData_Index, closestXData, closestYData = on_Click_get_ClosestData(data_raw, x_column, y_column, x) #En yakın veri tutuldu.
-                    on_Click_update_CursorText(new_cursor_point, new_text, closestXData, closestYData, title) #İmleç ve metin güncellendi.
-                    event.canvas.draw_idle() #Yeniden çizildi.
-                except Exception as e:
-                    messagebox.showerror("Hata", f"Detaylı grafik mouse hareketi sırasında hata: {str(e)}")
-
-            figure.canvas.mpl_connect("motion_notify_event", on_MouseMove_New)
-            on_Click_create_Canvas(form_Graphics, figure)
-        except Exception as e:
-            messagebox.showerror("Hata", f"Grafik detay penceresi oluşturulurken hata: {str(e)}")
-
-    def on_MouseMove(basement, event):
-        try:
-            if not event.inaxes:
-                return
-
-            x = event.xdata
-            if x is None:
-                return
-            
-            textExplain = on_Move_gen_ExplainText(basement, x) #Metin oluşturuldu.
-            
-            for axis, y_column, cursor_point, title, text in zip(basement.eksen, basement.parameters, basement.imlec, basement.y_labels, basement.texts): #Metin güncellendi.
-                closestXData, closestYData = on_Move_get_ClosestData(basement, x, y_column)
-                on_Move_update_CursorText(cursor_point, text, closestXData, closestYData, title)
-            
-            basement.updateChartPoint(textExplain)
-            event.canvas.draw_idle()
+            index = int(np.argmin(np.abs(self.x - event.xdata)))  #En yakın zaman değeri
+            t = self.x[index]
+            values = []
+            for vline, dot, p in self.cursors:
+                value = self.y[p][index]
+                vline.set_xdata([t, t])
+                dot.set_data([t], [value])
+                vline.set_visible(True)
+                dot.set_visible(True)
+                values.append((p, value))
+            self._blit()
+            self.on_cursor(t, values)
         except Exception as e:
             messagebox.showerror("Hata", f"Mouse hareketi sırasında hata: {str(e)}")
 
+    def _on_click(self, event):
+        if self.on_open_detail is None or event.button != 1 or not event.dblclick:
+            return
+        if event.inaxes not in self.axes or self.is_navigating():
+            return
+        i = self.axes.index(event.inaxes)
+        self.on_open_detail(self.cursors[i][2], event.inaxes.get_title(loc="left"))
+
+
 class GraphicManagement(NavigationToolbar2Tk):
-    def __init__(basement, canvas, root):
-        super().__init__(canvas, root)  # Toolbar oluşturuldu.
+    '''Matplotlib araç çubuğu; görünmez tutulur, işlevleri ChartControls düğmelerinden çağrılır.'''
+    def __init__(self, canvas, window):
+        super().__init__(canvas, window, pack_toolbar=False)
+
+
+class ChartControls(ttk.Frame):
+    '''Kaydır / Yakınlaştır / Sıfırla / Kaydet düğmeleri.'''
+    def __init__(self, parent, canvas, background_style="Main.TFrame"):
+        super().__init__(parent, style=background_style)
+        hidden = tk.Frame(parent)
+        self.toolbar = GraphicManagement(canvas, hidden)
+
+        self.btn_Pan = ttk.Button(self, text="Kaydır", style="Tool.TButton", takefocus=False,
+                                  command=lambda: self._toggle(self.toolbar.pan))
+        self.btn_Zoom = ttk.Button(self, text="Yakınlaştır", style="Tool.TButton", takefocus=False,
+                                   command=lambda: self._toggle(self.toolbar.zoom))
+        self.btn_Home = ttk.Button(self, text="Sıfırla", style="Tool.TButton", takefocus=False,
+                                   command=self.toolbar.home)
+        self.btn_Save = ttk.Button(self, text="Kaydet…", style="Tool.TButton", takefocus=False,
+                                   command=self.toolbar.save_figure)
+        for i, button in enumerate((self.btn_Pan, self.btn_Zoom, self.btn_Home, self.btn_Save)):
+            button.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0))
+        self.set_enabled(False)
+
+    def _toggle(self, action):
+        action()
+        self._refresh()
+
+    def _refresh(self):
+        mode = str(self.toolbar.mode)
+        self.btn_Pan.configure(style="ToolOn.TButton" if mode == "pan/zoom" else "Tool.TButton")
+        self.btn_Zoom.configure(style="ToolOn.TButton" if mode == "zoom rect" else "Tool.TButton")
+
+    def is_navigating(self):
+        return str(self.toolbar.mode) != ""
+
+    def reset(self):
+        self.toolbar.update()  #Yeni grafikler için yakınlaştırma geçmişi temizlendi.
+
+    def set_enabled(self, enabled):
+        if not enabled and self.is_navigating():
+            (self.toolbar.pan if str(self.toolbar.mode) == "pan/zoom" else self.toolbar.zoom)()
+            self._refresh()
+        state = ["!disabled"] if enabled else ["disabled"]
+        for button in (self.btn_Pan, self.btn_Zoom, self.btn_Home, self.btn_Save):
+            button.state(state)
+
+
+class DetailWindow:
+    '''Tek bir parametrenin büyük grafiği; çift tıklamayla açılır.'''
+    def __init__(self, master, data_raw, x_column, parameter, title):
+        s = T.scale(master)
+        self.window = tk.Toplevel(master, bg=T.SURFACE)
+        self.window.title(title)
+        self.window.geometry(f"{int(900 * s)}x{int(560 * s)}")
+        self.window.minsize(int(520 * s), int(360 * s))
+
+        header = ttk.Frame(self.window, style="Main.TFrame", padding=(int(16 * s), int(12 * s)))
+        header.pack(fill="x")
+        ttk.Label(header, text=title, style="MainTitle.TLabel").pack(side="left")
+
+        values = data_raw[parameter].to_numpy(dtype=float)
+        ttk.Label(header, text=stats_Text(values), style="MainMuted.TLabel").pack(side="left", padx=(int(12 * s), 0))
+
+        ttk.Separator(self.window).pack(fill="x")
+
+        footer = ttk.Frame(self.window, style="Main.TFrame", padding=(int(16 * s), int(8 * s), int(16 * s), int(12 * s)))
+        footer.pack(side="bottom", fill="x")                         #Önce yerleştirildi; grafik kalan alanı kullanır.
+
+        body = ttk.Frame(self.window, style="Main.TFrame")
+        body.pack(fill="both", expand=True)
+        self.figure = Figure(dpi=100, layout="constrained")
+        self.figure.get_layout_engine().set(w_pad=0.12, h_pad=0.1)
+        canvas = FigureCanvasTkAgg(self.figure, master=body)
+        canvas.get_tk_widget().configure(highlightthickness=0, bg=T.SURFACE)
+        canvas.get_tk_widget().pack(fill="both", expand=True, padx=int(8 * s), pady=int(8 * s))
+        fit_Canvas(canvas)
+        self.controls = ChartControls(footer, canvas)
+        self.controls.pack(side="left")
+        self.controls.set_enabled(True)
+        self.lbl_Cursor = ttk.Label(footer, text="", style="MainMuted.TLabel")
+        self.lbl_Cursor.pack(side="right")
+
+        self.plotter = PlotChart(self.update_Cursor, self.controls.is_navigating)
+        self.plotter.plot(self.figure, data_raw, x_column, [parameter], [title])
+        self.figure.axes[0].set_title("", loc="left")   #Başlık ve istatistikler zaten pencerenin üst kısmında yazıyor.
+        self.figure.axes[0].set_title("", loc="right")
+
+    def update_Cursor(self, t, values):
+        if t is None:
+            self.lbl_Cursor.configure(text="")
+        else:
+            self.lbl_Cursor.configure(text=f"t = {t:.2f} s     {T.fmt_value(values[0][1])}")
 #*************************************************************************************************************#
 #***********************************GRAFİK ÇİZDİRME SINIFLARI (END)*******************************************#
 #*************************************************************************************************************#
 
 
+def fit_Canvas(canvas):
+    '''
+    Matplotlib, yüksek DPI ekranlarda ölçek oranını pencere yerleştikten sonra uyguluyor; bu yüzden figür
+    tuvalden büyük kalabiliyor. Pencere açıldıktan sonra figür boyutu tuvalin gerçek boyutuna eşitlenir.
+    '''
+    widget = canvas.get_tk_widget()
+    widget.configure(width=1, height=1)  #Tuval pencereden yer istemesin; kalan alanı doldursun.
+
+    def refit():
+        ratio = round(T.scale(widget), 2)
+        if hasattr(canvas, "_set_device_pixel_ratio") and canvas.device_pixel_ratio != ratio:
+            canvas._set_device_pixel_ratio(ratio)  #Grafik yazıları arayüz yazılarıyla aynı ölçekte olsun.
+        w, h = widget.winfo_width(), widget.winfo_height()
+        if w > 1 and h > 1:
+            widget.event_generate("<Configure>", width=w, height=h)
+
+    def on_map(event):
+        widget.after(150, refit)
+        widget.unbind("<Map>")
+    widget.bind("<Map>", on_map)
 
 
-
-#*************************************************************************************************************#
-def create_Charts(chart, rows, cols, index, data_raw, x_column, y_column, title):
-    axis = chart.add_subplot(rows, cols, index + 1)  # Eksenler oluşturuldu.
-    axis.plot(data_raw[x_column], data_raw[y_column])  # Grafik çizdirildi.
-    axis.set_title(f"{title}", fontsize=8)
-    axis.grid(True)
-    axis.tick_params(axis='both', which='major', labelsize=8)
-    return axis    
-
-def conf_MouseMovement(axis, basement, data_raw, x_column, y_column, title):
-    axis.figure.canvas.mpl_connect(
-        "button_press_event",
-        lambda event, 
-        ax=axis, 
-        y_col=y_column, 
-        title=title: basement.on_Click(event, ax, data_raw, x_column, y_col, title)
-    )
-
-def init_Data(basement, data_raw, x_column, parameters):
-    basement.data_raw = data_raw
-    basement.x_column = x_column
-    basement.parameters = parameters
-    basement.y_labels = [param for param in parameters]
-    basement.x_data = data_raw[x_column].values
-    basement.y_data = {col: data_raw[col].values for col in parameters}
-#*************************************************************************************************************#
-def on_Click_create_ChartDetails(title):
-    form_Graphics = tk.Toplevel()
-    form_Graphics.title(f"Grafik Gösterimi: {title}")
-    return form_Graphics
-
-def on_Click_create_FigAxis(data_raw, x_column, y_column, title):
-    figure = plt.Figure(figsize=(8, 6), dpi=100)
-    form_Graphics_ax = figure.add_subplot(111)
-    form_Graphics_ax.plot(data_raw[x_column], data_raw[y_column])
-    form_Graphics_ax.set_title(f"{title}", fontsize=12)
-    form_Graphics_ax.set_xlabel("Zaman (sn)", fontsize=10)
-    form_Graphics_ax.set_ylabel(title, fontsize=10)
-    form_Graphics_ax.grid(True)
-    return figure, form_Graphics_ax
-
-def on_Click_add_CursorText(axis, title):
-    cursor_point = axis.scatter([], [], color='red')
-    text = axis.text(0.02, 0.95, '', transform=axis.transAxes, fontsize=10, color="black", verticalalignment='top')
-    return cursor_point, text
-
-def on_Click_get_ClosestData(data_raw, x_column, y_column, x):
-    closestXData_Index = np.argmin(np.abs(data_raw[x_column].values - x))
-    closestXData = data_raw[x_column].values[closestXData_Index]
-    closestYData = data_raw[y_column].values[closestXData_Index]
-    return closestXData_Index, closestXData, closestYData
-
-def on_Click_update_CursorText(cursor_point, text, closestXData, closestYData, title):
-    cursor_point.set_offsets((closestXData, closestYData))
-    text.set_text(f"{closestYData:.9f}")
-
-def on_Click_create_Canvas(window, figure):
-    canvas = FigureCanvasTkAgg(figure, master=window)
-    canvas.get_tk_widget().pack(fill="both", expand=True)
-    canvas.draw()
-#*************************************************************************************************************#
-def on_Move_gen_ExplainText(basement, x):
-    textExplain = f"Zaman (sn): {x:.2f}\n"
-    for y_column, title in zip(basement.parameters, basement.y_labels):
-        closestXData_Index = np.argmin(np.abs(basement.x_data - x)) #En yakın x değeri
-        closestYData = basement.y_data[y_column][closestXData_Index] #En yakın x değerinin y eksendeki karşılığı
-        textExplain += f"{title}: {closestYData:.9f}\n" 
-    return textExplain
-
-def on_Move_get_ClosestData(basement, x, y_column):
-    closestXData_Index = np.argmin(np.abs(basement.x_data - x))
-    closestXData = basement.x_data[closestXData_Index]
-    closestYData = basement.y_data[y_column][closestXData_Index]
-    return closestXData, closestYData
-
-def on_Move_update_CursorText(cursor_point, text, closestXData, closestYData, title):
-    cursor_point.set_offsets((closestXData, closestYData))
-    text.set_text(f"{closestYData:.9f}")
-#*************************************************************************************************************#
-
+def stats_Text(values):
+    return f"min {T.fmt_value(np.nanmin(values))}    ort {T.fmt_value(np.nanmean(values))}    maks {T.fmt_value(np.nanmax(values))}"
