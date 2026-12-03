@@ -328,7 +328,7 @@ FlightTelemetry
 │   ├── dataset_1–3.csv                       örnek uçuşlar · 150 · 130 · 110 s
 │   └── BYG-2-Screenshots_and_Descriptions.pdf   ilk sürümün ekran görüntüleri
 ├── pics/               ekran görüntüleri (FIG. 01–02)
-└── .github/readme/     README içeriği (project.json) · görseller kaantium/kaantium_template kit ile üretilir
+└── .github/readme/     README içeriği (project.json) · görseller kaantium/kaantium kit ile üretilir
 ```
 
 </details>
