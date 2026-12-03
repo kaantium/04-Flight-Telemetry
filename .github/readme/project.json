@@ -1,0 +1,149 @@
+{
+  "project": {
+    "name": "FlightTelemetry",
+    "symbol": "Ft",
+    "number": "04",
+    "group": "APP",
+    "rev": "2.0",
+    "year": "2024",
+    "tagline": "Uçuş kaydını aç, aerodinamiği gör.",
+    "stack": "Python · Tkinter · Matplotlib · pandas",
+    "status": "TAMAMLANDI · v2",
+    "pills": [
+      "PYTHON",
+      "TR"
+    ]
+  },
+  "sections": [
+    {
+      "id": "genel",
+      "title": "Genel Bakış",
+      "en": "OVERVIEW"
+    },
+    {
+      "id": "nasil",
+      "title": "Nasıl Çalışır",
+      "en": "HOW IT WORKS"
+    },
+    {
+      "id": "kurulum",
+      "title": "Kurulum",
+      "en": "QUICK START"
+    },
+    {
+      "id": "hesaplar",
+      "title": "Hesaplamalar",
+      "en": "CALCULATIONS"
+    },
+    {
+      "id": "gelistirme",
+      "title": "Geliştirme",
+      "en": "DEVELOPMENT"
+    }
+  ],
+  "stats": [
+    {
+      "value": "24",
+      "unit": "SÜTUN",
+      "label": "log dosyasından okunan"
+    },
+    {
+      "value": "13",
+      "unit": "PARAMETRE",
+      "label": "logdan hesaplanan"
+    },
+    {
+      "value": "50",
+      "unit": "Hz",
+      "label": "örnek kayıtların hızı"
+    },
+    {
+      "value": "3",
+      "unit": "UÇUŞ",
+      "label": "örnek log · 110–150 s"
+    }
+  ],
+  "flow": {
+    "nodes": [
+      {
+        "tag": "GİRİŞ",
+        "title": "CSV log",
+        "sub": "24 sütun · 50 Hz"
+      },
+      {
+        "tag": "OKUMA",
+        "title": "pandas",
+        "sub": "uploadCSV"
+      },
+      {
+        "tag": "HESAP",
+        "title": "data.py",
+        "sub": "ρ · CL · CD · NED"
+      },
+      {
+        "tag": "ÇİZİM",
+        "title": "Matplotlib",
+        "sub": "ortak zaman ekseni"
+      },
+      {
+        "tag": "ÇIKIŞ",
+        "title": "Arayüz",
+        "sub": "grafik · PNG"
+      }
+    ],
+    "below": [
+      {
+        "at": 4,
+        "dir": "both",
+        "tag": "ETKİLEŞİM",
+        "title": "İmleç",
+        "sub": "tüm grafikler · t"
+      }
+    ],
+    "note": "↳ hesaplanan 13 parametre log sütunlarının yanına eklenir · listede ölçülen değerlerle birlikte seçilir"
+  },
+  "specs": {
+    "rows": [
+      [
+        "Dil",
+        "Python 3.7+"
+      ],
+      [
+        "Arayüz",
+        "Tkinter · ttk"
+      ],
+      [
+        "Grafik",
+        "Matplotlib · TkAgg"
+      ],
+      [
+        "Veri",
+        "pandas · NumPy"
+      ],
+      [
+        "Girdi",
+        "CSV · başlık satırlı"
+      ],
+      [
+        "Atmosfer modeli",
+        "ISA · troposfer"
+      ],
+      [
+        "Kanat alanı S",
+        "0.55 m²"
+      ],
+      [
+        "Ortalama veter c",
+        "0.19 m"
+      ],
+      [
+        "Koordinat",
+        "NED · düz dünya"
+      ],
+      [
+        "İlk sürüm",
+        "Temmuz 2024"
+      ]
+    ]
+  }
+}
